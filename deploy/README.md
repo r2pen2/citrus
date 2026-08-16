@@ -1,5 +1,8 @@
 # Deploy
 
+Catalog for CI: [`apps.json`](./apps.json) — consumed by
+[`r2pen2/deploy-infra-actions`](https://github.com/r2pen2/deploy-infra-actions).
+
 WL-Universe-style building blocks for Citrus.
 
 ## Pieces
