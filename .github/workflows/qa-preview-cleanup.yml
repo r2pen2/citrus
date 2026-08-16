@@ -1,0 +1,20 @@
+name: QA preview cleanup
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: qa-cleanup-citrus-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    uses: r2pen2/deploy-infra-actions/.github/workflows/reusable-qa-cleanup.yml@main
+    with:
+      catalog: deploy/apps.json
+    secrets: inherit

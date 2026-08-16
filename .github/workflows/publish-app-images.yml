@@ -9,6 +9,7 @@ on:
       - "packages/**"
       - "deploy/docker/**"
       - "deploy/compose/**"
+      - "deploy/apps.json"
       - "scripts/**"
       - ".github/workflows/publish-app-images.yml"
       - "package.json"
@@ -31,7 +32,6 @@ concurrency:
 jobs:
   detect:
     name: detect changed apps
-    # Prefer self-hosted so publish still works when GitHub-hosted runners are unavailable.
     runs-on: [self-hosted, glados]
     outputs:
       apps_csv: ${{ steps.detect.outputs.apps_csv }}
@@ -109,53 +109,16 @@ jobs:
           echo "${GHCR_TOKEN}" | sudo docker login ghcr.io -u "${GHCR_USER}" --password-stdin
 
       - name: Build and push
+        uses: r2pen2/deploy-infra-actions/actions/build-push@main
+        with:
+          catalog: deploy/apps.json
+          apps: ${{ needs.detect.outputs.build_csv }}
+          owner: ${{ github.repository_owner }}
+          sha: ${{ github.sha }}
+          plain-docker: "true"
         env:
-          OWNER: ${{ github.repository_owner }}
-          SHA: ${{ github.sha }}
-          BUILD_CSV: ${{ needs.detect.outputs.build_csv }}
-          REACT_APP_API_URL: ${{ vars.REACT_APP_API_URL }}
-        run: |
-          set -euo pipefail
-          # Prefer citrus-api.joed.dev (first-level label; api.citrus.joed.dev may have no DNS)
-          API_URL="${REACT_APP_API_URL:-https://citrus-api.joed.dev}"
-          mapfile -t entries < <(node -e '
-            import("./scripts/apps.mjs").then((m) => {
-              const wanted = new Set((process.env.BUILD_CSV || "").split(",").filter(Boolean));
-              for (const a of m.PUBLISH_APPS) {
-                if (!wanted.has(a.app) || a.image === false) continue;
-                process.stdout.write(`${a.app}|${a.dockerfile}\n`);
-              }
-            })
-          ')
-          fail=0
-          owner="$(echo "${OWNER}" | tr '[:upper:]' '[:lower:]')"
-          for entry in "${entries[@]}"; do
-            IFS='|' read -r app dockerfile <<< "${entry}"
-            image="ghcr.io/${owner}/citrus-${app}"
-            echo "::group::Build ${app}"
-            extra=()
-            if [ "${app}" = "web" ] || [ "${app}" = "native" ]; then
-              extra+=(--build-arg "REACT_APP_API_URL=${API_URL}")
-              extra+=(--build-arg "EXPO_PUBLIC_API_URL=${API_URL}")
-            fi
-            if sudo docker build \
-              --file "${dockerfile}" \
-              --tag "${image}:latest" \
-              --tag "${image}:${SHA}" \
-              "${extra[@]}" \
-              . \
-              && sudo docker push "${image}:latest" \
-              && sudo docker push "${image}:${SHA}"; then
-              echo "built=${app}" >> "$GITHUB_OUTPUT"
-            else
-              echo "::error::Build failed for ${app}"
-              fail=1
-            fi
-            echo "::endgroup::"
-          done
-          if [ "${fail}" -ne 0 ]; then
-            exit 1
-          fi
+          BUILD_ARG_REACT_APP_API_URL: ${{ vars.REACT_APP_API_URL || 'https://citrus-api.joed.dev' }}
+          BUILD_ARG_EXPO_PUBLIC_API_URL: ${{ vars.REACT_APP_API_URL || 'https://citrus-api.joed.dev' }}
 
   deploy:
     name: deploy on glados
@@ -169,30 +132,9 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Deploy compose stacks
-        env:
-          APPS_CSV: ${{ needs.detect.outputs.apps_csv }}
-          SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          IFS=',' read -ra APPS <<< "${APPS_CSV}"
-          sudo docker network inspect citrus_internal >/dev/null 2>&1 || sudo docker network create citrus_internal
-
-          order=(mongo api web native)
-          for app in "${order[@]}"; do
-            echo "${APPS_CSV}" | grep -qw "${app}" || continue
-            compose_src="deploy/compose/citrus-${app}.yml"
-            dest_dir="/opt/services/apps/citrus-${app}"
-            sudo mkdir -p "${dest_dir}"
-            sudo cp "${compose_src}" "${dest_dir}/compose.yml"
-
-            case "${app}" in
-              api) export CITRUS_API_IMAGE_TAG="${SHA}" ;;
-              web) export CITRUS_WEB_IMAGE_TAG="${SHA}" ;;
-              native) export CITRUS_NATIVE_IMAGE_TAG="${SHA}" ;;
-            esac
-
-            echo "::group::Deploy citrus-${app}"
-            sudo -E docker compose -f "${dest_dir}/compose.yml" pull || true
-            sudo -E docker compose -f "${dest_dir}/compose.yml" up -d
-            echo "::endgroup::"
-          done
+        uses: r2pen2/deploy-infra-actions/actions/deploy-prod@main
+        with:
+          catalog: deploy/apps.json
+          apps: ${{ needs.detect.outputs.apps_csv }}
+          sha: ${{ github.sha }}
+          order: mongo,api,web,native
