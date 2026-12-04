@@ -10,7 +10,7 @@ RUN npm ci --legacy-peer-deps
 COPY packages/web/ ./
 RUN npm run build
 
-FROM nginx:1.27-alpine AS runtime
+FROM nginx:1.31-alpine AS runtime
 COPY deploy/docker/nginx-spa.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder /app/build /usr/share/nginx/html
 EXPOSE 80
