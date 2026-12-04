@@ -16,7 +16,7 @@ COPY packages/native/ ./
 # Expo 47 webpack + Node 18 needs legacy OpenSSL provider
 RUN npx expo export:web
 
-FROM nginx:1.27-alpine AS runtime
+FROM nginx:1.31-alpine AS runtime
 COPY deploy/docker/nginx-spa.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder /app/web-build /usr/share/nginx/html
 EXPOSE 80
