@@ -39,7 +39,7 @@ jobs:
       has_apps: ${{ steps.detect.outputs.has_apps }}
       has_build: ${{ steps.detect.outputs.has_build }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -98,7 +98,7 @@ jobs:
     if: needs.detect.outputs.has_build == 'true'
     runs-on: [self-hosted, glados]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Login to GHCR
         env:
@@ -166,7 +166,7 @@ jobs:
       (needs.publish.result == 'success' || needs.publish.result == 'skipped')
     runs-on: [self-hosted, glados]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Deploy compose stacks
         env:
