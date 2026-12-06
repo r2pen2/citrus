@@ -1,0 +1,100 @@
+name: QA preview
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  packages: write
+  pull-requests: write
+
+concurrency:
+  group: qa-preview-citrus-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  detect:
+    name: detect changed apps
+    runs-on: ubuntu-latest
+    outputs:
+      apps: ${{ steps.d.outputs.apps }}
+      apps_csv: ${{ steps.d.outputs.apps_csv }}
+      has_apps: ${{ steps.d.outputs.has_apps }}
+      build_csv: ${{ steps.d.outputs.build_csv }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: d
+        uses: r2pen2/deploy-infra-actions/actions/detect-changed@main
+        with:
+          catalog: deploy/apps.json
+          base: ${{ github.event.pull_request.base.sha }}
+          head: ${{ github.event.pull_request.head.sha }}
+          scope: qa
+
+  build:
+    needs: detect
+    if: needs.detect.outputs.has_apps == 'true'
+    runs-on: [self-hosted, glados]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Login to GHCR
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "${GHCR_TOKEN}" | sudo docker login ghcr.io -u "${GHCR_USER}" --password-stdin
+      - uses: r2pen2/deploy-infra-actions/actions/build-push@main
+        with:
+          catalog: deploy/apps.json
+          apps: ${{ needs.detect.outputs.build_csv }}
+          owner: ${{ github.repository_owner }}
+          sha: ${{ github.sha }}
+          tag-prefix: pr-${{ github.event.pull_request.number }}
+          plain-docker: "true"
+        env:
+          BUILD_ARG_REACT_APP_API_URL: ${{ vars.REACT_APP_API_URL || 'https://citrus-api.joed.dev' }}
+          BUILD_ARG_EXPO_PUBLIC_API_URL: ${{ vars.REACT_APP_API_URL || 'https://citrus-api.joed.dev' }}
+
+  deploy:
+    needs: [detect, build]
+    if: needs.detect.outputs.has_apps == 'true'
+    runs-on: [self-hosted, glados]
+    outputs:
+      deployments: ${{ steps.deploy.outputs.deployments }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: deploy
+        uses: r2pen2/deploy-infra-actions/actions/qa-deploy@main
+        with:
+          catalog: deploy/apps.json
+          apps: ${{ needs.detect.outputs.build_csv }}
+          pr: ${{ github.event.pull_request.number }}
+          sha: ${{ github.sha }}
+          owner: ${{ github.repository_owner }}
+
+  comment:
+    needs: [detect, deploy]
+    if: always() && needs.detect.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Sticky QA comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HAS_APPS: ${{ needs.detect.outputs.has_apps }}
+          DEPLOYMENTS: ${{ needs.deploy.outputs.deployments }}
+          DEPLOY_RESULT: ${{ needs.deploy.result }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/r2pen2/deploy-infra-actions.git .deploy-infra
+          if [[ "${HAS_APPS}" != "true" ]]; then
+            node .deploy-infra/scripts/qa/comment-pr.mjs --pr "$PR" --empty
+            exit 0
+          fi
+          if [[ "${DEPLOY_RESULT}" != "success" || -z "${DEPLOYMENTS}" ]]; then
+            exit 0
+          fi
+          node .deploy-infra/scripts/qa/comment-pr.mjs --pr "$PR" --deployments "$DEPLOYMENTS"

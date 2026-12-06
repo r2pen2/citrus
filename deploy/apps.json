@@ -1,0 +1,67 @@
+{
+  "imagePrefix": "citrus",
+  "qaHostDomain": "joed.dev",
+  "apps": [
+    {
+      "app": "mongo",
+      "kind": "infra",
+      "compose": "deploy/compose/citrus-mongo.yml",
+      "serviceDir": "citrus-mongo",
+      "image": false,
+      "qa": false,
+      "networks": ["citrus_internal"],
+      "watchPaths": ["deploy/compose/citrus-mongo.yml"]
+    },
+    {
+      "app": "api",
+      "port": 8000,
+      "kind": "api",
+      "dockerfile": "deploy/docker/api.Dockerfile",
+      "compose": "deploy/compose/citrus-api.yml",
+      "serviceDir": "citrus-api",
+      "image": true,
+      "host": "citrus-api.joed.dev",
+      "imageTagEnv": "CITRUS_API_IMAGE_TAG",
+      "networks": ["proxy", "citrus_internal"],
+      "watchPaths": [
+        "packages/api/",
+        "deploy/docker/api.Dockerfile",
+        "deploy/compose/citrus-api.yml"
+      ]
+    },
+    {
+      "app": "web",
+      "port": 80,
+      "kind": "static",
+      "dockerfile": "deploy/docker/web.Dockerfile",
+      "compose": "deploy/compose/citrus-web.yml",
+      "serviceDir": "citrus-web",
+      "image": true,
+      "host": "citrus.joed.dev",
+      "imageTagEnv": "CITRUS_WEB_IMAGE_TAG",
+      "watchPaths": [
+        "packages/web/",
+        "deploy/docker/web.Dockerfile",
+        "deploy/docker/nginx-spa.conf",
+        "deploy/compose/citrus-web.yml"
+      ]
+    },
+    {
+      "app": "native",
+      "port": 80,
+      "kind": "static",
+      "dockerfile": "deploy/docker/native.Dockerfile",
+      "compose": "deploy/compose/citrus-native.yml",
+      "serviceDir": "citrus-native",
+      "image": true,
+      "host": "citrusnative.joed.dev",
+      "imageTagEnv": "CITRUS_NATIVE_IMAGE_TAG",
+      "watchPaths": [
+        "packages/native/",
+        "deploy/docker/native.Dockerfile",
+        "deploy/docker/nginx-spa.conf",
+        "deploy/compose/citrus-native.yml"
+      ]
+    }
+  ]
+}
